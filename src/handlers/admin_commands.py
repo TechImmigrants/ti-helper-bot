@@ -1,5 +1,12 @@
 from telegram import Update
 from telegram.ext import ContextTypes
+from services.help import render_help
+
+_GROUP_CHAT_TYPES = ("group", "supergroup")
+
+
+def _is_admin(chat_type: str, member_status: str) -> bool:
+    return chat_type in _GROUP_CHAT_TYPES and member_status in ("administrator", "creator")
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -9,6 +16,18 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "Admin commands:\n"
         "/stats — Community stats overview\n"
         "/approve_all — Approve all pending join requests"
+    )
+
+
+async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    chat = update.effective_chat
+    member_status = ""
+    if chat.type in _GROUP_CHAT_TYPES:
+        member = await chat.get_member(update.effective_user.id)
+        member_status = member.status
+
+    await update.message.reply_text(
+        render_help(update.effective_user, _is_admin(chat.type, member_status))
     )
 
 
