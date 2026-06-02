@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import re
 from telegram import User
 from config import ANTHROPIC_API_KEY
