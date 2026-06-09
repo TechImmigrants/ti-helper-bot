@@ -1,6 +1,7 @@
 from telegram import Update
 from telegram.ext import ContextTypes
 from services.help import render_help
+from services import db
 
 _GROUP_CHAT_TYPES = ("group", "supergroup")
 
@@ -39,6 +40,41 @@ async def stats(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "• Spam blocked today: —\n"
         "• Trending topics: —"
     )
+
+
+async def violations(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    chat = update.effective_chat
+    member_status = ""
+    if chat.type in _GROUP_CHAT_TYPES:
+        member = await chat.get_member(update.effective_user.id)
+        member_status = member.status
+
+    if not _is_admin(chat.type, member_status):
+        await update.message.reply_text("⛔ Admin only.")
+        return
+
+    if not context.args:
+        await update.message.reply_text("Usage: /violations <user_id>")
+        return
+
+    try:
+        target_id = int(context.args[0])
+    except ValueError:
+        await update.message.reply_text("Please provide a numeric user_id.")
+        return
+
+    records = db.get_violations(target_id)
+    if not records:
+        await update.message.reply_text(f"No violations recorded for user {target_id}.")
+        return
+
+    lines = [f"📋 Violations for user {target_id}:"]
+    for r in records:
+        lines.append(
+            f"• [{r.get('action_taken', '?')}] "
+            f"{r.get('violation_type', '?')} — {r.get('timestamp', '?')}"
+        )
+    await update.message.reply_text("\n".join(lines))
 
 
 async def approve_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

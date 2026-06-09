@@ -3,6 +3,7 @@ from telegram import Update
 from telegram.ext import ContextTypes
 from services.spam_checker import assess_user
 from services.welcome import render_welcome
+from services import db
 
 logger = logging.getLogger(__name__)
 
@@ -13,8 +14,21 @@ async def handle_join_request(update: Update, context: ContextTypes.DEFAULT_TYPE
 
     assessment = await assess_user(user)
 
+    db.record_join_request(
+        user_id=user.id,
+        assessment_score=assessment["score"],
+        approved=assessment["approved"],
+        reason=assessment["reason"],
+    )
+
     if assessment["approved"]:
         await request.approve()
+        db.record_member(
+            user_id=user.id,
+            username=user.username,
+            approved_by="bot",
+            spam_score=assessment["score"],
+        )
         logger.info(f"Auto-approved user {user.id} (@{user.username}) — score: {assessment['score']:.2f}")
 
         try:

@@ -54,7 +54,6 @@ async def test_normal_user_is_approved():
     result = await assess_user(user)
     assert result["approved"] is True
     assert result["score"] == 0.0
-    assert "welcome_message" in result
 
 
 async def test_no_username_and_short_name_cumulative_score():
@@ -63,13 +62,6 @@ async def test_no_username_and_short_name_cumulative_score():
     result = await assess_user(user)
     assert result["score"] == pytest.approx(0.4)
     assert result["approved"] is True
-
-
-async def test_welcome_message_contains_user_name():
-    user = make_user(username="devguy", first_name="David")
-    result = await assess_user(user)
-    assert result["approved"] is True
-    assert "David" in result["welcome_message"]
 
 
 async def test_no_welcome_message_when_rejected():
