@@ -22,15 +22,29 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         return
 
     user_id = user.id
-    count = db.get_warning_count(user_id) + 1
+    count = (await db.get_warning_count(user_id)) + 1
 
     if count > MAX_WARNINGS:
         action = "ban"
+    elif count == MAX_WARNINGS:
+        action = "mute"
+    else:
+        action = "warn"
+
+    # Record the violation before enforcing, so the warning count advances even
+    # if a Telegram API call below fails, and to keep the read/record window small.
+    await db.record_violation(
+        user_id=user_id,
+        message_text=message.text,
+        violation_type=assessment["reason"],
+        action_taken=action,
+    )
+
+    if action == "ban":
         await chat.ban_member(user_id)
         await message.delete()
         logger.info(f"Banned user {user_id} (@{user.username}) — exceeded warning limit")
-    elif count == MAX_WARNINGS:
-        action = "mute"
+    elif action == "mute":
         await message.delete()
         await chat.restrict_member(user_id, permissions=_muted_permissions())
         await message.reply_text(
@@ -39,7 +53,6 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         )
         logger.info(f"Muted user {user_id} (@{user.username}) — warning {count}")
     else:
-        action = "warn"
         await message.delete()
         try:
             await context.bot.send_message(
@@ -54,13 +67,6 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         except Exception:
             pass
         logger.info(f"Warned user {user_id} (@{user.username}) — warning {count}/{MAX_WARNINGS}")
-
-    db.record_violation(
-        user_id=user_id,
-        message_text=message.text,
-        violation_type=assessment["reason"],
-        action_taken=action,
-    )
 
 
 def _muted_permissions():

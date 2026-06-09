@@ -14,7 +14,7 @@ async def handle_join_request(update: Update, context: ContextTypes.DEFAULT_TYPE
 
     assessment = await assess_user(user)
 
-    db.record_join_request(
+    await db.record_join_request(
         user_id=user.id,
         assessment_score=assessment["score"],
         approved=assessment["approved"],
@@ -23,7 +23,7 @@ async def handle_join_request(update: Update, context: ContextTypes.DEFAULT_TYPE
 
     if assessment["approved"]:
         await request.approve()
-        db.record_member(
+        await db.record_member(
             user_id=user.id,
             username=user.username,
             approved_by="bot",

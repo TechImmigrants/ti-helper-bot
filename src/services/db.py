@@ -5,10 +5,14 @@ existing test suite all run without Supabase credentials). When Supabase is not
 configured — or a query fails — these helpers fall back to an in-memory warning
 counter so moderation still escalates within a single process. Persistence
 across restarts only applies when Supabase is configured.
+
+Supabase's client is synchronous, so the blocking calls are dispatched to a
+worker thread via ``asyncio.to_thread`` to avoid stalling the bot's event loop.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from functools import lru_cache
 from typing import Any
@@ -40,25 +44,32 @@ def is_enabled() -> bool:
     return get_client() is not None
 
 
-def get_warning_count(user_id: int) -> int:
+async def get_warning_count(user_id: int) -> int:
     """Return how many violations have been recorded for ``user_id``."""
     client = get_client()
     if client is None:
         return _warning_fallback.get(user_id, 0)
-    try:
-        resp = (
+
+    def _query():
+        # count="exact" reports the full match count; limit(1) avoids pulling
+        # every matching row back just to read that count.
+        return (
             client.table("violations")
             .select("id", count="exact")
             .eq("user_id", user_id)
+            .limit(1)
             .execute()
         )
+
+    try:
+        resp = await asyncio.to_thread(_query)
         return resp.count or 0
     except Exception as exc:
         logger.warning(f"DB get_warning_count failed for {user_id}: {exc}")
         return _warning_fallback.get(user_id, 0)
 
 
-def record_violation(
+async def record_violation(
     user_id: int,
     message_text: str,
     violation_type: str,
@@ -69,7 +80,8 @@ def record_violation(
     if client is None:
         _warning_fallback[user_id] = _warning_fallback.get(user_id, 0) + 1
         return
-    try:
+
+    def _insert():
         client.table("violations").insert(
             {
                 "user_id": user_id,
@@ -78,18 +90,22 @@ def record_violation(
                 "action_taken": action_taken,
             }
         ).execute()
+
+    try:
+        await asyncio.to_thread(_insert)
     except Exception as exc:
         logger.warning(f"DB record_violation failed for {user_id}: {exc}")
         _warning_fallback[user_id] = _warning_fallback.get(user_id, 0) + 1
 
 
-def get_violations(user_id: int, limit: int = 50) -> list[dict[str, Any]]:
+async def get_violations(user_id: int, limit: int = 50) -> list[dict[str, Any]]:
     """Return recorded violations for ``user_id``, most recent first."""
     client = get_client()
     if client is None:
         return []
-    try:
-        resp = (
+
+    def _query():
+        return (
             client.table("violations")
             .select("*")
             .eq("user_id", user_id)
@@ -97,13 +113,16 @@ def get_violations(user_id: int, limit: int = 50) -> list[dict[str, Any]]:
             .limit(limit)
             .execute()
         )
+
+    try:
+        resp = await asyncio.to_thread(_query)
         return resp.data or []
     except Exception as exc:
         logger.warning(f"DB get_violations failed for {user_id}: {exc}")
         return []
 
 
-def record_member(
+async def record_member(
     user_id: int,
     username: str | None,
     approved_by: str,
@@ -113,7 +132,8 @@ def record_member(
     client = get_client()
     if client is None:
         return
-    try:
+
+    def _upsert():
         client.table("members").upsert(
             {
                 "user_id": user_id,
@@ -122,11 +142,14 @@ def record_member(
                 "spam_score": spam_score,
             }
         ).execute()
+
+    try:
+        await asyncio.to_thread(_upsert)
     except Exception as exc:
         logger.warning(f"DB record_member failed for {user_id}: {exc}")
 
 
-def record_join_request(
+async def record_join_request(
     user_id: int,
     assessment_score: float,
     approved: bool,
@@ -136,7 +159,8 @@ def record_join_request(
     client = get_client()
     if client is None:
         return
-    try:
+
+    def _insert():
         client.table("join_requests").insert(
             {
                 "user_id": user_id,
@@ -145,5 +169,8 @@ def record_join_request(
                 "reason": reason,
             }
         ).execute()
+
+    try:
+        await asyncio.to_thread(_insert)
     except Exception as exc:
         logger.warning(f"DB record_join_request failed for {user_id}: {exc}")

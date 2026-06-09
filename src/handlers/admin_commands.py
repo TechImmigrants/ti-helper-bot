@@ -63,7 +63,7 @@ async def violations(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
         await update.message.reply_text("Please provide a numeric user_id.")
         return
 
-    records = db.get_violations(target_id)
+    records = await db.get_violations(target_id)
     if not records:
         await update.message.reply_text(f"No violations recorded for user {target_id}.")
         return
