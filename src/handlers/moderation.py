@@ -2,12 +2,10 @@ import logging
 from telegram import Update
 from telegram.ext import ContextTypes
 from services.spam_checker import assess_message
+from services import db
 from config import MAX_WARNINGS
 
 logger = logging.getLogger(__name__)
-
-# In-memory warning tracker (replace with DB in production)
-_warnings: dict[int, int] = {}
 
 
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -24,14 +22,29 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         return
 
     user_id = user.id
-    _warnings[user_id] = _warnings.get(user_id, 0) + 1
-    count = _warnings[user_id]
+    count = (await db.get_warning_count(user_id)) + 1
 
     if count > MAX_WARNINGS:
+        action = "ban"
+    elif count == MAX_WARNINGS:
+        action = "mute"
+    else:
+        action = "warn"
+
+    # Record the violation before enforcing, so the warning count advances even
+    # if a Telegram API call below fails, and to keep the read/record window small.
+    await db.record_violation(
+        user_id=user_id,
+        message_text=message.text,
+        violation_type=assessment["reason"],
+        action_taken=action,
+    )
+
+    if action == "ban":
         await chat.ban_member(user_id)
         await message.delete()
         logger.info(f"Banned user {user_id} (@{user.username}) — exceeded warning limit")
-    elif count == MAX_WARNINGS:
+    elif action == "mute":
         await message.delete()
         await chat.restrict_member(user_id, permissions=_muted_permissions())
         await message.reply_text(
