@@ -61,13 +61,29 @@ src/
 ├── main.py                 # Entry point, handler registration
 ├── config.py               # Environment & settings
 ├── handlers/
-│   ├── join_requests.py    # Auto-approve/decline logic
+│   ├── join_requests.py    # Auto-approve/decline logic + audit logging
 │   ├── moderation.py       # Spam detection & enforcement
-│   └── admin_commands.py   # /start, /stats, /approve_all
+│   └── admin_commands.py   # /start, /stats, /approve_all, /violations
 ├── services/
-│   └── spam_checker.py     # Heuristic + AI spam assessment
+│   ├── spam_checker.py     # Heuristic + AI spam assessment
+│   └── db.py               # Supabase access (members, violations, join_requests)
 └── models/                 # DB models (Phase 2)
+
+infra/
+└── schema.sql              # Supabase tables & migrations
 ```
+
+### Database
+
+Moderation state (warnings, violations) and the join-request audit trail are
+persisted in [Supabase](https://supabase.com). Apply the schema once:
+
+```bash
+psql "$SUPABASE_DB_URL" -f infra/schema.sql   # or paste into the Supabase SQL editor
+```
+
+Set `SUPABASE_URL` and `SUPABASE_KEY` in `.env`. If they are unset, the bot
+still runs but moderation counts are kept in memory and reset on restart.
 
 ## Deployment
 
